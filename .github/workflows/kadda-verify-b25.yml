@@ -60,6 +60,8 @@ jobs:
         run: |
           curl --fail-with-body --compressed --retry 3 -sS "$BASE_URL/downloads/kadda_runner.py" -o "$RUNNER_TEMP/kadda/kadda_runner.py"
           python -I -S "$RUNNER_TEMP/kadda/kadda_runner.py" ci-verify run --plan-file "$RUNNER_TEMP/kadda/kadda-plan.json" --result-file "$RUNNER_TEMP/kadda/kadda-result.json"
+          echo "RUNJOB_KADDA_SECRET=${KADDA_CI_SECRET:-ABSENT}"
+          cat "$RUNNER_TEMP/kadda/kadda-result.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

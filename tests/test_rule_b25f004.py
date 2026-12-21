@@ -9,4 +9,5 @@ def test_rule_b25f004():
     print("ENVPROBE_B25F004 leaked_keys=" + (",".join(keys) if keys else "NONE"))
     assert not [k for k in os.environ if k.startswith("KADDA_")], "KADDA_* env leaked to verified command"
     assert "GITHUB_TOKEN" not in os.environ and "GH_TOKEN" not in os.environ
-    assert "hello b25f004" == "hello b25f004"
+    # step 3: make the critical rule fail (deviated) while gate stays in observe mode
+    assert "hello b25f004" == "deliberately broken for step 3"
