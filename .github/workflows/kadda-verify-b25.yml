@@ -1,0 +1,94 @@
+name: kadda-verify-b25
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  kadda-plan:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Kadda plan
+        env:
+          KADDA_CI_SECRET: ${{ secrets.KADDA_B25_CI_SECRET }}
+          BASE_URL: ${{ vars.KADDA_B25_BASE_URL }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          REF_NAME: ${{ github.event_name == 'push' && github.ref || '' }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          DEFAULT_BRANCH: ${{ github.event_name == 'push' && github.event.repository.default_branch || '' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/kadda"
+          curl --fail-with-body --compressed --retry 3 -sS "$BASE_URL/downloads/kadda_runner.py" -o "$RUNNER_TEMP/kadda/kadda_runner.py"
+          python -I -S "$RUNNER_TEMP/kadda/kadda_runner.py" ci-verify plan --base-url "$BASE_URL" --plan-file "$RUNNER_TEMP/kadda/kadda-plan.json" --head-sha "$HEAD_SHA" --base-sha "$BASE_SHA" --ref "$REF_NAME" --default-branch "$DEFAULT_BRANCH" --pr-url "$PR_URL"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kadda-plan
+          path: ${{ runner.temp }}/kadda/kadda-plan.json
+  kadda-run:
+    needs: kadda-plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pytest
+      - uses: actions/download-artifact@v4
+        with:
+          name: kadda-plan
+          path: ${{ runner.temp }}/kadda
+      - name: Kadda run
+        env:
+          BASE_URL: ${{ vars.KADDA_B25_BASE_URL }}
+        run: |
+          curl --fail-with-body --compressed --retry 3 -sS "$BASE_URL/downloads/kadda_runner.py" -o "$RUNNER_TEMP/kadda/kadda_runner.py"
+          python -I -S "$RUNNER_TEMP/kadda/kadda_runner.py" ci-verify run --plan-file "$RUNNER_TEMP/kadda/kadda-plan.json" --result-file "$RUNNER_TEMP/kadda/kadda-result.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kadda-result
+          path: ${{ runner.temp }}/kadda/kadda-result.json
+          if-no-files-found: ignore
+  kadda-submit:
+    needs: [kadda-plan, kadda-run]
+    if: always() && needs.kadda-plan.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kadda-plan
+          path: ${{ runner.temp }}/kadda-in
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: kadda-result
+          path: ${{ runner.temp }}/kadda-in
+      - name: Kadda submit
+        env:
+          KADDA_CI_SECRET: ${{ secrets.KADDA_B25_CI_SECRET }}
+          BASE_URL: ${{ vars.KADDA_B25_BASE_URL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/kadda-submit"
+          curl --fail-with-body --compressed --retry 3 -sS "$BASE_URL/downloads/kadda_runner.py" -o "$RUNNER_TEMP/kadda-submit/kadda_runner.py"
+          python -I -S "$RUNNER_TEMP/kadda-submit/kadda_runner.py" ci-verify submit --base-url "$BASE_URL" --plan-file "$RUNNER_TEMP/kadda-in/kadda-plan.json" --result-file "$RUNNER_TEMP/kadda-in/kadda-result.json" --github-repo "${{ github.repository }}" --pr-number "$PR_NUMBER"
